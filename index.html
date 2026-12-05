@@ -58,8 +58,8 @@ button:focus-visible,.btn:focus-visible,summary:focus-visible,a:focus-visible{ou
 #theme svg{width:18px;height:18px}
 @media(max-width:900px){.brand .bt,.brand .fid{display:none}#theme .tl{display:none}#theme{padding:0 13px}.top{gap:8px}.tabs .tab{padding:0 8px}.top .tabs{gap:2px}.tab .badge{margin-left:5px}}
 .tabs{display:flex;gap:4px;flex-wrap:wrap}
-.tab{border:0;background:none;min-height:40px;padding:0 12px;border-radius:6px;color:var(--mut);font-size:15px}
-.tab[aria-current=page]{background:none;color:var(--ink);box-shadow:inset 0 -2px 0 var(--mag);border-radius:0}
+.tab{border:0;background:none;min-height:40px;padding:0 12px;border-radius:6px;color:var(--ink);font-size:16px;-webkit-font-smoothing:antialiased}
+.tab[aria-current=page]{background:none;color:var(--ink);font-weight:700;box-shadow:inset 0 -3px 0 var(--mag);border-radius:0}
 .tab:disabled{cursor:default;opacity:.55}
 .badge{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;margin-left:7px;border-radius:10px;font:600 12px/1 "B612",sans-serif;background:#ffb229;color:#231800;vertical-align:1px}
 .badge.ok{background:color-mix(in srgb,var(--grn) 18%,transparent);color:var(--grn)}
@@ -99,7 +99,7 @@ button:focus-visible,.btn:focus-visible,summary:focus-visible,a:focus-visible{ou
         <path d="M26 132 C44 118 58 120 72 128 S96 136 96 124" fill="none" stroke="var(--mag)" stroke-width="4" stroke-linecap="round"/>
       </svg>
       <h1>Drop a Lido OFP here</h1>
-      <p>The PDF is read on this device only. Nothing is uploaded.</p>
+      <p>The PDF is read on this device only. Nothing is uploaded.<br><span class="vno"></span></p>
       <span class="btn go" role="button" style="display:inline-flex;align-items:center">Choose PDF</span>
       <div class="status" id="status" role="status"></div>
     </div>
@@ -120,12 +120,13 @@ button:focus-visible,.btn:focus-visible,summary:focus-visible,a:focus-visible{ou
 .kpi.early{background:color-mix(in srgb,var(--grn) 16%,transparent)}.kpi.early b,.kpi.early span{color:var(--grn)}
 .kpi.late{background:color-mix(in srgb,var(--red) 16%,transparent)}.kpi.late b,.kpi.late span{color:var(--red)}
 .jump{display:flex;gap:6px;overflow-x:auto;padding:4px max(4vw,16px) 0;border-bottom:1px solid var(--line)}
-.jump a{flex:none;color:var(--mut);text-decoration:none;padding:10px 10px;font-size:15px;border-bottom:2px solid transparent}
+.jump a{flex:none;color:var(--ink);text-decoration:none;padding:10px 10px;font-size:15px;border-bottom:2px solid transparent}
 .jump a:hover{color:var(--ink);border-color:var(--mag)}
+@media(max-width:900px){.jump .vno{display:none}.jump a{padding:10px 8px}}
 @media(max-width:760px){.hdr{grid-template-columns:minmax(0,1fr)}}
 </style>
 <div id="v-briefing">
-<nav class="jump" aria-label="Sections"><a href="#profile">Profile</a><a href="#weather">Weather and NOTAMs</a><a href="#fuel">Fuel</a><a href="#weights">Weights</a><a href="#rcf">RCF</a><a href="#edto">EDTO</a><a href="#alternates">Alternates</a><button id="reload" type="button" style="margin-left:auto;align-self:center;flex:none">Load new OFP</button></nav>
+<nav class="jump" aria-label="Sections"><a href="#profile">Profile</a><a href="#weather">Weather and NOTAMs</a><a href="#fuel">Fuel</a><a href="#weights">Weights</a><a href="#rcf">RCF</a><a href="#edto">EDTO</a><a href="#alternates">Alternates</a><span class="vno" style="margin-left:auto;align-self:center;flex:none;font-size:13px;color:var(--mut);padding:0 12px"></span><button id="reload" type="button" style="align-self:center;flex:none">Load new OFP</button></nav>
 
 <style>
 .fig{position:relative;height:clamp(260px,34vw,360px)}
@@ -639,6 +640,9 @@ async function pdfToGridPages(doc) {
 // Lido OFP parser – works on the monospace text grid produced by grid.mjs.
 // Pure function, no dependencies: runs identically in Node (tests) and the browser.
 
+const PARSER_VERSION = 3;
+const APP_VERSION = '0.15';
+
 function parseLidoOfp(pages) {
   const warnings = [];
   const warn = (level, msg, section) => warnings.push({ level, msg, section });
@@ -656,7 +660,7 @@ function parseLidoOfp(pages) {
   const hDotMm = s => (s && /^\d{2}\.\d{2}$/.test(s)) ? Number(s.slice(0, 2)) * 60 + Number(s.slice(3)) : null;
   const signed = s => { if (!s) return null; const m = /^([PM])(\d+)$/.exec(s); return m ? (m[1] === 'M' ? -1 : 1) * Number(m[2]) : null; };
 
-  const ofp = { format: 'Lido OFP (Text)', meta: {}, weights: {}, rcf: null, fuel: {}, navlog: [], subLogs: [], alternates: [], etops: null, eraFuel: [], mel: [], remarks: [], warnings };
+  const ofp = { parserVersion: PARSER_VERSION, format: 'Lido OFP (Text)', meta: {}, weights: {}, rcf: null, fuel: {}, navlog: [], subLogs: [], alternates: [], etops: null, eraFuel: [], mel: [], remarks: [], warnings };
 
   // ---------- Page header (larger font): "Oct 27 2026 17:09  BOX/500/VHHH-KLAX  Page 1"
   const hdr = (pages[0] && pages[0].header) || [];
@@ -1301,7 +1305,7 @@ function show(o) {
   o._etot = etot;
   document.title = `${m.flight} ${m.origin.iata}-${m.dest.iata} · Flight Folder`;
   $('fid').innerHTML = `${esc(m.flight)} ${esc(m.origin.icao)}–${esc(m.dest.icao)} <span>${esc(reg(m.reg))} · ${esc(m.day + m.month)} · OFP ${esc(m.ofpNo)}</span>`;
-  const tof = o.fuel.rcf ? (o.fuel.rcf.reqtofCorr || o.fuel.rcf.reqtof) : o.fuel.standard && o.fuel.standard.reqtof;
+  const tof = o.fuel.rcf ? (o.fuel.rcf.reqtofCorr || o.fuel.rcf.reqtof) : o.fuel.standard && (o.fuel.standard.reqtofCorr || o.fuel.standard.reqtof);
   const arrD = staDiff(toMin(m.dest.eldt), toMin(m.dest.sta));
   const k = [[`${m.origin.std} / ${m.origin.etot}`, 'STD / ETOT UTC'], [`${m.dest.eldt} / ${m.dest.sta}`, `ELDT / STA · ${arrText(arrD)}`, arrD == null ? '' : arrD > 0 ? 'late' : 'early'], [hm(toMin(m.flightTime)), 'Flight time'], [hm(toMin(m.blockSked)), 'Block (sched.)'], [`${fmt(m.totalDist)} NM`, 'Distance'], [`${m.avgWind > 0 ? '+' : ''}${m.avgWind} kt`, 'Avg wind'], [String(m.costIndex), 'Cost index'], [tof ? `${fmt(tof.kg)} kg` : '–', o.fuel.rcf ? 'REQTOF (RCF)' : 'REQTOF']];
   $('kpis').innerHTML = k.map(([v, l, c]) => `<div class="kpi ${c || ''}"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('');
@@ -2003,7 +2007,25 @@ document.addEventListener('dragover', e => e.preventDefault());
 document.addEventListener('drop', e => { e.preventDefault(); if (!$('out').hidden && e.dataTransfer.files[0]) load(e.dataTransfer.files[0]); });
 $('reload').addEventListener('click', () => { $('out').hidden = true; $('empty').hidden = false; $('reload').hidden = true; status(''); try { localStorage.removeItem('eff.lastOfp'); } catch (e) {} });
 if ($('copy')) $('copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(JSON.stringify(OFP, null, 1)); $('copied').textContent = 'Copied.'; } catch (e) { $('copied').textContent = 'Copy not allowed here.'; } });
-try { const saved = JSON.parse(localStorage.getItem('eff.lastOfp') || 'null'); if (saved && saved.navlog && saved.navlog.length) show(saved); } catch (e) {}
+(async () => {
+  let saved = null; try { saved = JSON.parse(localStorage.getItem('eff.lastOfp') || 'null'); } catch (e) {}
+  if (!saved || !saved.navlog || !saved.navlog.length) return;
+  if (saved.parserVersion !== PARSER_VERSION) {
+    // read with an older version: read the stored original PDF again with the current parser
+    const bytes = loadPdfBytes(saved);
+    if (bytes && window.pdfjsLib) {
+      try {
+        const doc = await pdfjsLib.getDocument({ data: bytes.slice(0), verbosity: 0 }).promise;
+        const fresh = parseLidoOfp(await pdfToGridPages(doc));
+        if (fresh.navlog.length) { fresh.fileName = saved.fileName; try { localStorage.setItem('eff.lastOfp', JSON.stringify(fresh)); } catch (e) {} show(fresh); return; }
+      } catch (e) {}
+    }
+    show(saved); $('warns').insertAdjacentHTML('afterbegin', '<li class="warn">This OFP was read by an older app version. Load it again (Load new OFP) to apply the latest fixes.</li>');
+    return;
+  }
+  show(saved);
+})();
+document.querySelectorAll('.vno').forEach(e => e.textContent = 'v' + APP_VERSION);
 window.__eff = { load, show };
 }
 </script>
