@@ -131,7 +131,7 @@ button:focus-visible,.btn:focus-visible,summary:focus-visible,a:focus-visible{ou
 @media(max-width:760px){.hdr{grid-template-columns:minmax(0,1fr)}}
 </style>
 <div id="v-briefing">
-<nav class="jump" aria-label="Sections"><a href="#profile">Profile</a><a href="#weather">Weather and NOTAMs</a><a href="#fuel">Fuel</a><a href="#weights">Weights</a><a href="#rcf">RCF</a><a href="#edto">EDTO</a><a href="#alternates">Alternates</a><span class="vno" style="margin-left:auto;align-self:center;flex:none;font-size:13px;color:var(--mut);padding:0 12px"></span><button id="reload" type="button" style="align-self:center;flex:none">Load new OFP</button></nav>
+<nav class="jump" aria-label="Sections"><a href="#profile">Profile</a><a href="#weather">Weather and NOTAMs</a><a href="#fuel">Fuel</a><a href="#weights">Weights</a><a href="#rcf" id="jRcf">RCF</a><a href="#edto" id="jEtops">ETOPS</a><a href="#alternates">Alternates</a><span class="vno" style="margin-left:auto;align-self:center;flex:none;font-size:13px;color:var(--mut);padding:0 12px"></span><button id="reload" type="button" style="align-self:center;flex:none">Load new OFP</button></nav>
 
 <style>
 .fig{position:relative;height:clamp(260px,34vw,360px)}
@@ -144,7 +144,7 @@ button:focus-visible,.btn:focus-visible,summary:focus-visible,a:focus-visible{ou
   <h2 id="profTitle">Profile</h2>
   <div class="kpis" id="kpis" style="margin-bottom:22px"></div>
   <div class="fig"><svg id="prof" role="img" aria-label="Vertical profile with fuel"></svg></div>
-  <div class="legend"><span><i style="background:var(--mag)"></i>Altitude</span><span><i style="background:color-mix(in srgb,var(--amb) 35%,transparent)"></i>EDTO segment</span></div>
+  <div class="legend"><span><i style="background:var(--mag)"></i>Altitude</span><span><i style="background:color-mix(in srgb,var(--amb) 35%,transparent)"></i>ETOPS segment</span></div>
 </div></section>
 
 <style>
@@ -220,7 +220,7 @@ button:focus-visible,.btn:focus-visible,summary:focus-visible,a:focus-visible{ou
 
 
 <style>
-.grid2{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:28px 44px}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr);gap:36px}
 @media(max-width:860px){.grid2{grid-template-columns:minmax(0,1fr)}}
 table{border-collapse:collapse;width:100%;font-size:14px}
 th{font-weight:600;text-align:right;color:var(--mut);font-size:13px;padding:6px 8px;border-bottom:1px solid var(--ink);white-space:nowrap}
@@ -255,8 +255,8 @@ tr.sum td{font-weight:600;border-top:1px solid var(--ink);border-bottom:0}
 .axis{display:flex;justify-content:space-between;font:13px "B612 Mono",monospace;color:var(--mut);margin-left:calc(3.6em + 10px)}
 </style>
 <section class="band" id="rcf" style="padding-top:0"><div class="wrap grid2">
-  <div><h2>Reclearance (RCF)</h2><div class="card" id="rcfCard"></div></div>
-  <div id="edto"><h2 id="edtoTitle">EDTO</h2><div id="edtoBody"></div></div>
+  <div id="rcfBox"><h2>Reduced Contingency Fuel (RCF)</h2><div class="card" id="rcfCard"></div></div>
+  <div id="edto"><h2 id="edtoTitle">ETOPS</h2><div id="edtoBody"></div></div>
 </div></section>
 <section class="band" id="alternates" style="padding-top:0"><div class="wrap">
   <h2>Alternates</h2><div class="scroll"><table id="altTab"></table></div>
@@ -658,7 +658,7 @@ async function pdfToGridPages(doc) {
 // Pure function, no dependencies: runs identically in Node (tests) and the browser.
 
 const PARSER_VERSION = 3;
-const APP_VERSION = '0.17';
+const APP_VERSION = '0.18';
 
 function parseLidoOfp(pages) {
   const warnings = [];
@@ -1064,7 +1064,7 @@ function wxAirports(o) {
     add(o.rcf.rap, 'RCF destination 2', t2 != null ? { at: T + t2, label: 'ETA' } : null);
     if (subA && subA.points.length) { const last = subA.points[subA.points.length - 1]; if (last.icao) add(last.icao, 'Dest 2 alternate', t2 != null ? { at: T + t2 + last.eet, label: 'ETA via dest 2' } : null); }
   }
-  if (o.etops) o.etops.eras.forEach(w => { const from = near(hh(w.from), T + flt / 2); add(w.icao, 'EDTO ERA', { from, to: near(hh(w.to), from + 60), label: 'suitability' }); });
+  if (o.etops) o.etops.eras.forEach(w => { const from = near(hh(w.from), T + flt / 2); add(w.icao, 'ETOPS ERA', { from, to: near(hh(w.to), from + 60), label: 'suitability' }); });
   (o.eraFuel || []).forEach(e => add(e.era, 'Fuel ERA', null));
   for (const f of [o.fuel.standard, o.fuel.dest2]) if (f && f.cont && f.cont.stn) add(f.cont.stn, '3 % ERA', null);
   return list;
@@ -1332,6 +1332,8 @@ function show(o) {
   $('warns').innerHTML = o.warnings.map(w => `<li class="${w.level}">OFP read check failed. ${esc(w.section)}: ${esc(w.msg)}</li>`).join('');
 
   renderFuel(o); renderWeights(o); renderRcf(o); renderEdto(o); renderAlts(o);
+  // sections without data in this OFP are left out entirely
+  $('rcfBox').hidden = $('jRcf').hidden = !o.rcf; $('edto').hidden = $('jEtops').hidden = !(o.etops && o.etops.entry); $('rcf').hidden = !o.rcf && !(o.etops && o.etops.entry);
   gLoad(o); eLoad(o); applyClosedState();
   setView(location.hash.slice(1));
   window.scrollTo(0, 0);
@@ -1381,8 +1383,8 @@ function renderRcf(o) {
 
 function renderEdto(o) {
   const e = o.etops; const fe = o.eraFuel;
-  if (!e) { $('edtoBody').innerHTML = '<p class="note">No EDTO section.</p>'; return; }
-  $('edtoTitle').textContent = `EDTO ${e.ruleMin || ''} min, ${e.entry ? e.entry.apt : ''} to ${e.exit ? e.exit.apt : ''}`;
+  if (!e) { $('edtoBody').innerHTML = '<p class="note">No ETOPS section.</p>'; return; }
+  $('edtoTitle').textContent = `ETOPS ${e.ruleMin || ''} min, ${e.entry ? e.entry.apt : ''} to ${e.exit ? e.exit.apt : ''}`;
   const T = o._etot, abs = s => { let m = toMin(s); if (m < T - 180) m += 1440; return m; };
   const segA = e.entry ? T + e.entry.eet : null, segB = e.exit ? T + e.exit.eet : null;
   const all = e.eras.flatMap(w => [abs(w.from), abs(w.to)]).concat([segA, segB].filter(x => x != null));
@@ -1391,7 +1393,7 @@ function renderEdto(o) {
   const lanes = e.eras.map(w => { const a = abs(w.from), b = abs(w.to); return `<div class="win"><b class="mono">${esc(w.icao)}</b><div class="lane"><div class="w" style="left:${pct(a)}%;width:${pct(lo + b - a)}%" title="${esc(w.from)}–${esc(w.to)} UTC"></div>${segA != null ? `<div class="seg" style="left:${pct(segA)}%;width:${pct(lo + segB - segA)}%"></div>` : ''}</div></div>`; }).join('');
   const ticks = [lo, lo + span / 2, hi].map(utc);
   $('edtoBody').innerHTML = `<div class="facts" style="margin-top:0">${e.entry ? `<div class="fact"><b>${utc(T + e.entry.eet)} UTC</b><span>Entry (${esc(e.entry.apt)}) · ${esc(e.entry.pos)}</span></div>` : ''}${e.exit ? `<div class="fact"><b>${utc(T + e.exit.eet)} UTC</b><span>Exit (${esc(e.exit.apt)}) · ${esc(e.exit.pos)}</span></div>` : ''}</div>
-    <p class="note" style="margin-bottom:4px">ERA suitability windows (weather/NOTAM) in green; EDTO segment outlined in amber. Times UTC, based on ETOT ${utc(T)}.</p>
+    <p class="note" style="margin-bottom:4px">ERA suitability windows (weather/NOTAM) in green; ETOPS segment outlined in amber. Times UTC, based on ETOT ${utc(T)}.</p>
     <div class="wins">${lanes}</div><div class="axis"><span>${ticks[0]}</span><span>${ticks[1]}</span><span>${ticks[2]}</span></div>
     ${fe.length ? `<p class="note">Fuel-ERA: ${fe.map(x => `${esc(x.era)} ${esc(x.mcp || '')} ${esc(x.pos || '')}, CFR ${fmt(x.cfr)} / FOB ${fmt(x.fob)} kg (${esc(x.cond)})`).join('; ')}</p>` : ''}`;
   return;
@@ -1412,7 +1414,7 @@ function renderNav(o) {
   $('nav').innerHTML = `<thead><tr><th>Position</th><th style="text-align:left">Airway</th><th>Level</th><th>Leg NM</th><th>Leg min</th><th>EET</th><th>ETO UTC</th><th>Rem NM</th><th>Wind</th><th>Temp</th><th>MORA</th><th>Fuel t</th><th>Burn t</th></tr></thead><tbody>` +
     o.navlog.map(p => {
       const cls = p.kind === 'airport' ? 'apt' : p.kind === 'etp' || p.kind === 'etops' ? 'etops pseudo' : p.kind === 'wpt' ? '' : 'pseudo';
-      const name = p.kind === 'fir' ? `FIR boundary${p.toFir ? ' → ' + p.toFir : ''}` : p.kind === 'etops' ? `EDTO ${p.name === 'ENTRY' ? 'Entry' : 'Exit'}` : p.name;
+      const name = p.kind === 'fir' ? `FIR boundary${p.toFir ? ' → ' + p.toFir : ''}` : p.kind === 'etops' ? `ETOPS ${p.name === 'ENTRY' ? 'Entry' : 'Exit'}` : p.name;
       return `<tr class="${cls}${p.name === dp ? ' dp' : ''}"><td>${esc(name)}${p.name === dp ? ' <small>DP</small>' : ''}</td><td class="l">${esc(p.awy || '')}</td><td>${p.phase && p.kind !== 'airport' && !p.fl ? esc(p.phase) : esc(flLabel(p.fl))}</td><td>${p.legDist ?? ''}</td><td>${p.legTime ?? ''}</td><td>${hm(p.eet)}</td><td>${utc(T + p.eet)}</td><td>${p.rem}</td><td>${p.wind ? String(p.wind.dir).padStart(3, '0') + '/' + p.wind.spd : ''}</td><td>${p.temp != null ? (p.temp > 0 ? '+' : '') + p.temp : ''}</td><td>${p.mora != null ? String(p.mora).padStart(3, '0') : ''}</td><td>${t1(p.rf)}</td><td>${t1(p.bo)}</td></tr>`;
     }).join('') + '</tbody>';
 }
@@ -1443,9 +1445,9 @@ function drawProfile() {
   // grid + left axis (FL)
   const step = maxA > 30000 ? 10000 : 5000;
   for (let a = 0; a <= maxA; a += step) g += `<line x1="${mL}" x2="${W - mR}" y1="${ya(a)}" y2="${ya(a)}" stroke="var(--line)"/><text x="${mL - 6}" y="${ya(a) + 4}" text-anchor="end">${a ? (narrow ? '' : 'FL') + a / 100 : '0'}</text>`;
-  // EDTO band
+  // ETOPS band
   const e = o.etops;
-  if (e && e.entry && e.exit) { const a = x(e.entry.eet), b = x(e.exit.eet); g += `<rect x="${a}" y="${mT}" width="${b - a}" height="${H - mT - mB}" fill="color-mix(in srgb,var(--amb) 14%,transparent)"/><text x="${(a + b) / 2}" y="${mT - 10}" text-anchor="middle" style="fill:var(--amb)">EDTO ${e.ruleMin || ''} min</text>`; }
+  if (e && e.entry && e.exit) { const a = x(e.entry.eet), b = x(e.exit.eet); g += `<rect x="${a}" y="${mT}" width="${b - a}" height="${H - mT - mB}" fill="color-mix(in srgb,var(--amb) 14%,transparent)"/><text x="${(a + b) / 2}" y="${mT - 10}" text-anchor="middle" style="fill:var(--amb)">ETOPS ${e.ruleMin || ''} min</text>`; }
   // altitude area + line
   const pts = nl.map((p, i) => `${x(p.eet).toFixed(1)},${ya(alt[i]).toFixed(1)}`);
   g += `<path d="M${x(0)},${H - mB} L${pts.join(' L')} L${x(end)},${H - mB}Z" fill="color-mix(in srgb,var(--mag) 10%,transparent)"/><path d="M${pts.join(' L')}" fill="none" stroke="var(--mag)" stroke-width="2.5" stroke-linejoin="round"/>`;
@@ -1655,8 +1657,8 @@ $('foOrder').addEventListener('click', e => { if (e.target.id !== 'fo-confirm') 
 $('lsSec').addEventListener('input', e => { const k = { 'ls-zfw': 'zfwAct', 'ls-fuel': 'blockAct' }[e.target.id]; if (!k) return; G.in[k] = e.target.value.trim(); gSave(); renderFuelOrder(); updateBadges(); });
 
 // ---------- Weather tab
-const WX_ORDER = ['Departure', 'Takeoff alternate', 'Destination', 'Dest alternate', 'RCF destination 2', 'Dest 2 alternate', 'EDTO ERA', 'Fuel ERA', '3 % ERA', 'Info alternate'];
-const WX_KEY = ['Departure', 'Destination', 'Dest alternate', 'RCF destination 2', 'EDTO ERA'];
+const WX_ORDER = ['Departure', 'Takeoff alternate', 'Destination', 'Dest alternate', 'RCF destination 2', 'Dest 2 alternate', 'ETOPS ERA', 'Fuel ERA', '3 % ERA', 'Info alternate'];
+const WX_KEY = ['Departure', 'Destination', 'Dest alternate', 'RCF destination 2', 'ETOPS ERA'];
 const wxToks = s => s.replace(/\b(\d) (\d\/\dSM)\b/g, '$1\u00a0$2').split(/[ \n\t]+/);
 function wxHighlight(s) {
   return wxToks(s).map(t => {
@@ -1748,7 +1750,7 @@ const nowTod = () => { if (window.__eff && window.__eff.now != null) return wind
 const sMin = m => m == null ? '–' : m === 0 ? '±0 min' : `${m > 0 ? '+' : '−'}${Math.abs(m)} min`;
 const sT = v => v == null ? '–' : `${v > 0.04 ? '+' : v < -0.04 ? '−' : '±'}${Math.abs(v).toFixed(1)} t`;
 const inMin = m => m == null ? '' : m < 0 ? 'due' : m < 60 ? `in ${m} min` : `in ${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')} h`;
-const ptName = p => p.kind === 'fir' ? `FIR boundary${p.toFir ? ' → ' + p.toFir : ''}` : p.kind === 'etops' ? `EDTO ${p.name === 'ENTRY' ? 'Entry' : 'Exit'}` : p.name;
+const ptName = p => p.kind === 'fir' ? `FIR boundary${p.toFir ? ' → ' + p.toFir : ''}` : p.kind === 'etops' ? `ETOPS ${p.name === 'ENTRY' ? 'Entry' : 'Exit'}` : p.name;
 
 function renderEnroute() {
   const o = OFP; if (!o) return;
@@ -1812,17 +1814,17 @@ function renderEnroute() {
       <div class="nrow"><div><b>${t1(shown)} t</b><span>${rc.actual ? 'FOB at DP' : rc.value != null ? 'Forecast at DP' : 'Plan at DP'}</span></div>${rc.trend != null ? `<div><b style="color:var(--cyan)">${t1(rc.trend)} t</b><span>with trend</span></div>` : ''}<div><b>${fmt(o.rcf.minFuelDest)}</b><span>Min kg ${esc(o.rcf.dest)}</span></div><div><b>${fmt(o.rcf.minFuelRap)}</b><span>Min kg ${esc(o.rcf.rap)}</span></div></div>`;
   }
 
-  // EDTO
+  // ETOPS
   const ed = r.edto, ee = $('e-edto');
   ee.hidden = !ed;
   if (ed) {
     const lo = Math.floor(Math.min(...ed.eras.map(w => Math.min(w.from, w.needFrom)), ed.entry) / 60) * 60, hi = Math.ceil(Math.max(...ed.eras.map(w => Math.max(w.to, w.needTo)), ed.exit) / 60) * 60, sp = Math.max(hi - lo, 60);
     const pc = v => (100 * (v - lo) / sp).toFixed(2);
     const short = ed.eras.filter(w => w.needTo > w.to || w.needFrom < w.from);
-    ee.innerHTML = `<h3>EDTO ${ed.ruleMin || ''} min · Entry ${utc(ed.entry)} (${sMin(ed.shiftEn)}) · Exit ${utc(ed.exit)} (${sMin(ed.shiftEx)})</h3>
+    ee.innerHTML = `<h3>ETOPS ${ed.ruleMin || ''} min · Entry ${utc(ed.entry)} (${sMin(ed.shiftEn)}) · Exit ${utc(ed.exit)} (${sMin(ed.shiftEx)})</h3>
       <div class="wins">${ed.eras.map(w => `<div class="win"><b class="mono">${esc(w.icao)}</b><div class="lane"><div class="w" style="left:${pc(w.from)}%;width:${pc(lo + w.to - w.from)}%"></div>${w.needTo > w.to ? `<div class="w" style="left:${pc(w.to)}%;width:${pc(lo + w.needTo - w.to)}%;background:color-mix(in srgb,var(--amb) 60%,transparent)"></div>` : ''}${w.needFrom < w.from ? `<div class="w" style="left:${pc(w.needFrom)}%;width:${pc(lo + w.from - w.needFrom)}%;background:color-mix(in srgb,var(--amb) 60%,transparent)"></div>` : ''}<div class="seg" style="left:${pc(ed.entry)}%;width:${pc(lo + ed.exit - ed.entry)}%"></div></div></div>`).join('')}</div>
       <div class="axis"><span>${utc(lo)}</span><span>${utc(lo + sp / 2)}</span><span>${utc(hi)}</span></div>
-      <p class="note">${short.length ? `<span class="neg">Check weather/NOTAM suitability beyond the OFP window:</span> ${short.map(w => `${esc(w.icao)} ${w.needTo > w.to ? `until ${utc(w.needTo)} (OFP ${utc(w.to)})` : `from ${utc(w.needFrom)} (OFP ${utc(w.from)})`}`).join(', ')}.` : 'The OFP suitability windows cover the revised times.'} Green: OFP window; amber: additionally needed; outline: revised EDTO segment.</p>`;
+      <p class="note">${short.length ? `<span class="neg">Check weather/NOTAM suitability beyond the OFP window:</span> ${short.map(w => `${esc(w.icao)} ${w.needTo > w.to ? `until ${utc(w.needTo)} (OFP ${utc(w.to)})` : `from ${utc(w.needFrom)} (OFP ${utc(w.from)})`}`).join(', ')}.` : 'The OFP suitability windows cover the revised times.'} Green: OFP window; amber: additionally needed; outline: revised ETOPS segment.</p>`;
   }
 
   // next step
@@ -1882,7 +1884,7 @@ function pointDetails(o, r, j) {
   add('Leg burn', prev ? (prev.rf - p.rf).toFixed(1) + ' t' : null);
   if (r.dev != null && (!r.lastCheck || j > r.lastCheck.i)) add('Forecast FOB', t1(p.rf + r.dev) + ' t', true);
   if (o.rcf && p.name === o.rcf.dp) { add('Min fuel ' + o.rcf.dest, fmt(o.rcf.minFuelDest) + ' kg', true); add('Min fuel ' + o.rcf.rap + ' (RAP)', fmt(o.rcf.minFuelRap) + ' kg', true); add('RAP route', o.rcf.rapVia); }
-  if (p.kind === 'etops' && o.etops) { const e = p.name === 'ENTRY' ? o.etops.entry : o.etops.exit; if (e) { add('EDTO ' + p.name.toLowerCase() + ' ref.', e.apt); add('Position', e.pos); } }
+  if (p.kind === 'etops' && o.etops) { const e = p.name === 'ENTRY' ? o.etops.entry : o.etops.exit; if (e) { add('ETOPS ' + p.name.toLowerCase() + ' ref.', e.apt); add('Position', e.pos); } }
   let extra = '';
   if (p.kind === 'etp' && o.etops) {
     const pts = o.etops.points.filter(x => x.id === p.name);
@@ -2039,7 +2041,7 @@ $('p-close').addEventListener('click', e => {
 });
 
 // collapsible briefing sections: heading toggles its section, state remembered on this device
-const SECS = [['profile', '#profTitle', '#profile .wrap'], ['weather', '#wxTitle', '#weather .wrap'], ['fuel', '#fuelTitle', '#fuel .grid2 > div:first-child'], ['weights', '#wTitle', '#weights'], ['rcf', '#rcf .grid2 > div:first-child h2', '#rcf .grid2 > div:first-child'], ['edto', '#edtoTitle', '#edto'], ['alternates', '#alternates h2', '#alternates .wrap']];
+const SECS = [['profile', '#profTitle', '#profile .wrap'], ['weather', '#wxTitle', '#weather .wrap'], ['fuel', '#fuelTitle', '#fuel .grid2 > div:first-child'], ['weights', '#wTitle', '#weights'], ['rcf', '#rcfBox h2', '#rcfBox'], ['edto', '#edtoTitle', '#edto'], ['alternates', '#alternates h2', '#alternates .wrap']];
 let shut = []; try { shut = JSON.parse(localStorage.getItem('eff.shut') || '[]'); } catch (e) {}
 for (const [key, hs, bs] of SECS) {
   const h = document.querySelector(hs), box = document.querySelector(bs); if (!h || !box) continue;
