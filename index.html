@@ -658,7 +658,7 @@ async function pdfToGridPages(doc) {
 // Pure function, no dependencies: runs identically in Node (tests) and the browser.
 
 const PARSER_VERSION = 3;
-const APP_VERSION = '0.16';
+const APP_VERSION = '0.17';
 
 function parseLidoOfp(pages) {
   const warnings = [];
@@ -1666,7 +1666,8 @@ function wxHighlight(s) {
 }
 // ---- live METAR/TAF from aviationweather.gov (through the user's relay; direct access is blocked by CORS in browsers)
 let wxBusy = false, wxTried = false;
-const wxProxy = () => { try { return (localStorage.getItem('eff.wxProxy') || '').trim().replace(/\/+$/, ''); } catch (e) { return ''; } };
+const WX_RELAY_DEFAULT = 'https://wx-relay.markusm1509.workers.dev';
+const wxProxy = () => { let v = null; try { v = localStorage.getItem('eff.wxProxy'); } catch (e) {} return (v == null ? WX_RELAY_DEFAULT : v).trim().replace(/\/+$/, ''); };
 const wxTime = s => { const m = /\b(\d{6})Z\b/.exec(s || ''); return m ? m[1] + 'Z' : ''; };
 async function wxFetchLive(force) {
   if (!OFP || wxBusy || (!force && wxTried)) return; wxBusy = true; wxTried = true;
