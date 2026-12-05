@@ -2029,6 +2029,6 @@ document.querySelectorAll('.vno').forEach(e => e.textContent = 'v' + APP_VERSION
 window.__eff = { load, show };
 }
 </script>
-<script>if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});</script>
+<script>if ('serviceWorker' in navigator && location.protocol === 'https:') { const had = !!navigator.serviceWorker.controller; navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !sessionStorage.getItem('eff.swr')) { sessionStorage.setItem('eff.swr', '1'); location.reload(); } }); navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {}); }</script>
 </body>
 </html>
