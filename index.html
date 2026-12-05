@@ -22,6 +22,11 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
+.shut>:not(.keep){display:none!important}
+.sech{cursor:pointer;user-select:none;display:flex;align-items:center;gap:10px}
+.sech::before{content:"";width:9px;height:9px;border-right:2px solid var(--mut);border-bottom:2px solid var(--mut);transform:rotate(45deg);margin:0 4px 4px 2px;flex:none;transition:transform .15s}
+.shut .sech::before{transform:rotate(-45deg);margin-bottom:0}
+.sech:focus-visible{outline:3px solid var(--cyan);outline-offset:2px}
 body.closed #out input,body.closed #out select,body.closed #e-log tbody tr,body.closed .gobtn,body.closed #fo-confirm,body.closed .seg2 button,body.closed #e-tknow,body.closed #e-obnow,body.closed #wxPasteBtn,body.closed #wxClear,body.closed label[for=wxFile]{pointer-events:none}
 body.closed #out input,body.closed #out select{opacity:.7}
 button,.btn{border-radius:4px!important}
@@ -136,8 +141,8 @@ button:focus-visible,.btn:focus-visible,summary:focus-visible,a:focus-visible{ou
 .legend i{display:inline-block;width:18px;height:4px;border-radius:2px;vertical-align:middle;margin-right:6px}
 </style>
 <section class="band" id="profile" style="padding-top:22px"><div class="wrap">
-  <div class="kpis" id="kpis" style="margin-bottom:22px"></div>
   <h2 id="profTitle">Profile</h2>
+  <div class="kpis" id="kpis" style="margin-bottom:22px"></div>
   <div class="fig"><svg id="prof" role="img" aria-label="Vertical profile with fuel"></svg></div>
   <div class="legend"><span><i style="background:var(--mag)"></i>Altitude</span><span><i style="background:color-mix(in srgb,var(--amb) 35%,transparent)"></i>EDTO segment</span></div>
 </div></section>
@@ -164,6 +169,11 @@ button:focus-visible,.btn:focus-visible,summary:focus-visible,a:focus-visible{ou
 .wxtop h2{margin:0}
 .wxbtns{display:flex;gap:10px;flex-wrap:wrap}
 .wxpaste{margin:12px 0;display:grid;gap:10px}
+.wxset{margin:10px 0 0;border-top:1px solid var(--line);padding-top:6px}
+.wxset summary{cursor:pointer;min-height:40px;display:flex;align-items:center;font-size:14px;color:var(--mut)}
+.wxsetrow{display:flex;gap:10px;flex-wrap:wrap}
+.wxsetrow input{flex:1 1 22em;font:15px "B612 Mono",monospace;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--ink)}
+.ap .src{font-size:12px;color:var(--mut);margin-left:6px;font-family:"B612",sans-serif}
 .wxpaste textarea{width:100%;min-height:180px;font:14px/1.5 "B612 Mono",monospace;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
 .wxpaste textarea:focus{outline:3px solid var(--cyan);outline-offset:0}
 .wxgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,520px),1fr));gap:16px;margin-top:16px}
@@ -189,10 +199,17 @@ button:focus-visible,.btn:focus-visible,summary:focus-visible,a:focus-visible{ou
     <div><h2 id="wxTitle">Weather and NOTAMs</h2><div class="note" id="wxSrc" style="margin:4px 0 0"></div></div>
     <div class="wxbtns">
       <label class="btn" for="wxFile" style="display:inline-flex;align-items:center">Load briefing PDF</label><input type="file" id="wxFile" accept="application/pdf,.pdf" hidden>
+      <button type="button" id="wxLiveBtn">Update live weather</button>
       <button type="button" id="wxPasteBtn">Paste text</button>
       <button type="button" id="wxClear">Clear</button>
     </div>
   </div>
+  <details class="wxset" id="wxSet">
+    <summary>Live weather source</summary>
+    <p class="note">METAR and TAF come from aviationweather.gov (NOAA). Browsers may only read it through a small relay (Cloudflare Worker, free). Paste the relay address here once; it is stored on this device.</p>
+    <div class="wxsetrow"><input id="wxProxy" type="url" placeholder="https://wx-relay.yourname.workers.dev" spellcheck="false" autocapitalize="off"><button type="button" id="wxProxySave">Save and test</button></div>
+    <p class="note" id="wxProxyMsg"></p>
+  </details>
   <div class="wxpaste" id="wxPaste" hidden>
     <label for="wxText" class="note" style="margin:0">Paste METAR, TAF and NOTAM text from any briefing. It is added to what is already loaded.</label>
     <textarea id="wxText" spellcheck="false"></textarea>
@@ -641,7 +658,7 @@ async function pdfToGridPages(doc) {
 // Pure function, no dependencies: runs identically in Node (tests) and the browser.
 
 const PARSER_VERSION = 3;
-const APP_VERSION = '0.15';
+const APP_VERSION = '0.16';
 
 function parseLidoOfp(pages) {
   const warnings = [];
@@ -1315,7 +1332,6 @@ function show(o) {
   $('warns').innerHTML = o.warnings.map(w => `<li class="${w.level}">OFP read check failed. ${esc(w.section)}: ${esc(w.msg)}</li>`).join('');
 
   renderFuel(o); renderWeights(o); renderRcf(o); renderEdto(o); renderAlts(o);
-  $('profTitle').textContent = `${o.navlog.length} points, cruise ${[...new Set(nl.map(p => p.fl).filter(Boolean))].map(flLabel).join(' → ')}`;
   gLoad(o); eLoad(o); applyClosedState();
   setView(location.hash.slice(1));
   window.scrollTo(0, 0);
@@ -1648,13 +1664,40 @@ function wxHighlight(s) {
     const f = wxFlag(t); return f ? `<span class="${f}">${esc(t)}</span>` : esc(t);
   }).join(' ').replace(/^<br>/, '');
 }
+// ---- live METAR/TAF from aviationweather.gov (through the user's relay; direct access is blocked by CORS in browsers)
+let wxBusy = false, wxTried = false;
+const wxProxy = () => { try { return (localStorage.getItem('eff.wxProxy') || '').trim().replace(/\/+$/, ''); } catch (e) { return ''; } };
+const wxTime = s => { const m = /\b(\d{6})Z\b/.exec(s || ''); return m ? m[1] + 'Z' : ''; };
+async function wxFetchLive(force) {
+  if (!OFP || wxBusy || (!force && wxTried)) return; wxBusy = true; wxTried = true;
+  const ids = wxAirports(OFP).map(a => a.icao).join(','), base = wxProxy() || 'https://aviationweather.gov';
+  $('wxSrc').textContent = 'Fetching live METAR and TAF …';
+  try {
+    const get = async t => { const r = await fetch(`${base}/api/data/${t}?ids=${encodeURIComponent(ids)}&format=json${t === 'metar' ? '&hours=3' : ''}`, { cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status); const tx = await r.text(); return tx.trim() ? JSON.parse(tx) : []; };
+    const [ms, ts] = await Promise.all([get('metar'), get('taf')]);
+    const data = {}, slot = i => (data[i] = data[i] || { metar: [], taf: [] });
+    (ms || []).forEach(m => { if (!m || !m.icaoId || !m.rawOb) return; const raw = String(m.rawOb).replace(/^(METAR|SPECI)\s+/, ''); slot(m.icaoId).metar.push({ kind: /^SPECI/.test(m.rawOb) || m.metarType === 'SPECI' ? 'SPECI' : 'METAR', time: wxTime(raw), text: raw }); });
+    (ts || []).forEach(t => { if (!t || !t.icaoId || !t.rawTAF) return; const raw = String(t.rawTAF).replace(/^TAF\s+((AMD|COR)\s+)?/, ''); slot(t.icaoId).taf.push({ kind: 'TAF', time: wxTime(raw), text: raw }); });
+    G.wxLive = { at: Date.now(), atUtc: nowTod(), via: wxProxy() ? 'relay' : 'direct', data }; gSave();
+  } catch (e) {
+    G.wxLiveErr = wxProxy() ? `Live weather failed (${e.message}). Check the relay address under "Live weather source".` : 'Live weather needs a relay once: see "Live weather source" below.';
+  } finally { wxBusy = false; renderWx(); }
+}
 function renderWx() {
   const o = OFP; if (!o) return;
+  if (navigator.onLine !== false && !wxBusy && !wxTried && (!G.wxLive || Date.now() - G.wxLive.at > 10 * 60000)) setTimeout(() => wxFetchLive(false), 0);
   const W = G.wx || {}, aps = wxAirports(o), data = parseWx(W.text || '', aps.map(a => a.icao));
+  const live = G.wxLive && G.wxLive.data || {};
+  for (const icao of Object.keys(live)) {   // newer of imported and live wins, per message type
+    const d = data[icao] = data[icao] || { metar: [], taf: [], notam: [] };
+    for (const k of ['metar', 'taf']) { const L = live[icao][k]; if (!L || !L.length) continue; const lt = L.map(x => x.time).sort().pop(), it = d[k].map(x => x.time).sort().pop() || ''; if (lt >= it) d[k] = L.map(x => Object.assign({ live: true }, x)); }
+  }
   aps.sort((a, b) => Math.min(...a.roles.map(r => WX_ORDER.indexOf(r))) - Math.min(...b.roles.map(r => WX_ORDER.indexOf(r))));
   const nM = Object.values(data).reduce((s, d) => s + d.metar.length, 0), nT = Object.values(data).reduce((s, d) => s + d.taf.length, 0), nN = Object.values(data).reduce((s, d) => s + d.notam.length, 0);
   const others = Object.keys(data).filter(k => !aps.some(a => a.icao === k));
-  $('wxSrc').textContent = W.text ? `Loaded: ${W.source || 'text'}${W.at != null ? ' at ' + utc(W.at) + ' UTC' : ''} · ${nM} METAR/SPECI, ${nT} TAF, ${nN} NOTAM${others.length ? ` · ${others.length} other airports in the import not shown` : ''}` : 'No weather loaded yet. Load the briefing PDF or paste METAR, TAF and NOTAM text.';
+  const liveTxt = G.wxLive ? `Live METAR/TAF ${utc(G.wxLive.atUtc)} UTC (aviationweather.gov). ` : '';
+  const errTxt = G.wxLiveErr && !G.wxLive ? G.wxLiveErr + ' ' : '';
+  $('wxSrc').textContent = errTxt + liveTxt + (W.text ? `Briefing loaded: ${W.source || 'text'}${W.at != null ? ' at ' + utc(W.at) + ' UTC' : ''} · ${nM} METAR/SPECI, ${nT} TAF, ${nN} NOTAM${others.length ? ` · ${others.length} other airports in the import not shown` : ''}` : (G.wxLive ? 'NOTAMs: load the briefing PDF or paste the text.' : 'Update live weather, load the briefing PDF or paste METAR, TAF and NOTAM text.'));
   $('wxTitle').textContent = `Weather and NOTAMs: ${aps.length} airports`;
   $('wxGrid').innerHTML = aps.map(a => {
     const d = data[a.icao] || { metar: [], taf: [], notam: [] };
@@ -1663,8 +1706,8 @@ function renderWx() {
     const worst = !metar && !taf ? '' : flags.includes('red') ? 'red' : flags.includes('amb') ? 'amb' : 'ok';
     const win = a.wins.map(w => w.at != null ? `${w.label} ${utc(w.at)}` : `${utc(w.from)}–${utc(w.to)}`).join(' · ');
     return `<article class="ap"><header><span class="dot ${worst}" title="${worst === 'red' ? 'hazard in METAR/TAF' : worst === 'amb' ? 'caution in METAR/TAF' : worst === 'ok' ? 'no flagged elements' : 'no weather'}"></span><b>${esc(a.icao)}</b>${a.roles.map(r => `<span class="role${WX_KEY.includes(r) ? ' k' : ''}">${esc(r)}</span>`).join('')}<span class="apwin">${esc(win)}</span></header>
-      ${metar ? `<p class="msg"><span class="k">${esc(metar.kind)}</span>${wxHighlight(metar.text)}</p>` : ''}
-      ${taf ? `<p class="msg"><span class="k">TAF</span>${wxHighlight(taf.text)}</p>` : ''}
+      ${metar ? `<p class="msg"><span class="k">${esc(metar.kind)}${metar.live ? '<span class="src">live</span>' : ''}</span>${wxHighlight(metar.text)}</p>` : ''}
+      ${taf ? `<p class="msg"><span class="k">TAF${taf.live ? '<span class="src">live</span>' : ''}</span>${wxHighlight(taf.text)}</p>` : ''}
       ${!metar && !taf ? '<p class="nodata">No METAR or TAF loaded.</p>' : ''}
       ${d.notam.length ? `<details><summary>NOTAM (${d.notam.length})</summary>${d.notam.map(n => `<div class="nt"><span>${esc(n.id)}${n.from ? ' · ' + esc(n.from) + '–' + esc(n.to || '') : ''}</span><br>${esc(n.text)}</div>`).join('')}</details>` : W.text ? '<p class="nodata">No NOTAM in the import.</p>' : ''}
     </article>`;
@@ -1682,6 +1725,17 @@ $('wxFile').addEventListener('change', e => { const f = e.target.files[0]; if (f
 $('wxPasteBtn').addEventListener('click', () => { $('wxPaste').hidden = !$('wxPaste').hidden; if (!$('wxPaste').hidden) $('wxText').focus(); });
 $('wxAdd').addEventListener('click', () => { const t = $('wxText').value.trim(); if (!t) return; const W = G.wx || {}; G.wx = { text: (W.text ? W.text + '\n\n' : '') + t, source: W.source ? W.source + ' + pasted text' : 'pasted text', at: nowTod() }; $('wxText').value = ''; $('wxPaste').hidden = true; gSave(); renderWx(); });
 $('wxClear').addEventListener('click', () => { G.wx = {}; gSave(); renderWx(); });
+
+$('wxLiveBtn').addEventListener('click', () => { delete G.wxLiveErr; wxFetchLive(true); });
+$('wxProxy').value = wxProxy();
+$('wxProxySave').addEventListener('click', async () => {
+  const v = $('wxProxy').value.trim();
+  if (v && !/^https:\/\/[^\s]+$/.test(v)) { $('wxProxyMsg').textContent = 'Enter an https:// address.'; return; }
+  try { localStorage.setItem('eff.wxProxy', v); } catch (e) {}
+  $('wxProxyMsg').textContent = 'Saved. Testing …'; delete G.wxLiveErr; G.wxLive = null; await wxFetchLive(true);
+  $('wxProxyMsg').textContent = G.wxLive ? `Works: ${Object.keys(G.wxLive.data).length} airports with live data.` : (G.wxLiveErr || 'No data.');
+});
+window.addEventListener('online', () => { wxTried = false; if (OFP && !$('v-briefing').hidden) renderWx(); });
 
 // ---------- Enroute
 let E = { tkof: null, checks: [] }, showPast = false;
@@ -1983,6 +2037,19 @@ $('p-close').addEventListener('click', e => {
   else if (e.target.id === 'p-dl') downloadFilled();
 });
 
+// collapsible briefing sections: heading toggles its section, state remembered on this device
+const SECS = [['profile', '#profTitle', '#profile .wrap'], ['weather', '#wxTitle', '#weather .wrap'], ['fuel', '#fuelTitle', '#fuel .grid2 > div:first-child'], ['weights', '#wTitle', '#weights'], ['rcf', '#rcf .grid2 > div:first-child h2', '#rcf .grid2 > div:first-child'], ['edto', '#edtoTitle', '#edto'], ['alternates', '#alternates h2', '#alternates .wrap']];
+let shut = []; try { shut = JSON.parse(localStorage.getItem('eff.shut') || '[]'); } catch (e) {}
+for (const [key, hs, bs] of SECS) {
+  const h = document.querySelector(hs), box = document.querySelector(bs); if (!h || !box) continue;
+  let keep = h; while (keep.parentElement && keep.parentElement !== box) keep = keep.parentElement; keep.classList.add('keep');
+  h.classList.add('sech'); h.setAttribute('role', 'button'); h.tabIndex = 0;
+  const apply = () => { const c = shut.includes(key); box.classList.toggle('shut', c); h.setAttribute('aria-expanded', String(!c)); };
+  const toggle = () => { shut = shut.includes(key) ? shut.filter(k => k !== key) : shut.concat(key); try { localStorage.setItem('eff.shut', JSON.stringify(shut)); } catch (e) {} apply(); if (key === 'profile' && !shut.includes(key)) drawProfile(); };
+  h.addEventListener('click', e => { if (e.target.closest('button,a,input,label')) return; toggle(); });
+  h.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+  apply();
+}
 // theme
 const SUN = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></g></svg>';
 const MOON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z" fill="currentColor"/></svg>';
