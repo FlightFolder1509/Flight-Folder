@@ -29,6 +29,7 @@
 .sech:focus-visible{outline:3px solid var(--cyan);outline-offset:2px}
 body.closed #out input,body.closed #out select,body.closed #e-log tbody tr,body.closed .gobtn,body.closed #fo-confirm,body.closed .seg2 button,body.closed #e-tknow,body.closed #e-obnow,body.closed #wxPasteBtn,body.closed #wxClear,body.closed label[for=wxFile]{pointer-events:none}
 body.closed #out input,body.closed #out select{opacity:.7}
+body.closed #p-mail{pointer-events:auto!important;opacity:1!important}
 button,.btn{border-radius:4px!important}
 .tile,.ec,.ap,.order,.rte,.card,.ov,.checks{border-radius:4px!important;box-shadow:none}
 .tile,.ap,.order,.ec,.rte{background:transparent!important}
@@ -522,7 +523,10 @@ dialog#e-dlg::backdrop{background:rgba(0,0,0,.6)}
 .pclose{margin:0 0 18px;padding:14px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center}
 .pclose .cl{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:700}
 .pclose .msg2{font-size:14px;color:var(--mut);flex-basis:100%;margin:0}
-.pclose .st2{font-weight:700;color:var(--grn)}
+.pclose .st2{font-weight:700;color:var(--grn);flex-basis:100%}
+.sendrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;flex-basis:100%}
+.sendrow label{font-size:14px;color:var(--mut)}
+.sendrow input{flex:1 1 16em;font:16px "B612 Mono",monospace;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--ink)}
 .done-banner{display:flex;align-items:center;gap:12px;font-size:18px;font-weight:600;margin-bottom:14px}
 </style>
 <section class="band" style="padding-top:22px"><div class="wrap pgrid">
@@ -539,6 +543,32 @@ dialog#e-dlg::backdrop{background:rgba(0,0,0,.6)}
   </div>
 </div></section>
 </div>
+<dialog id="sigDlg">
+<style>
+#sigDlg{border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);padding:20px 22px;width:min(640px,calc(100vw - 32px))}
+#sigDlg::backdrop{background:rgba(0,0,0,.55)}
+#sigDlg h3{margin:0 0 4px;font-size:20px}
+#sigDlg .two{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:12px;margin:14px 0}
+#sigDlg label{font-size:13px;color:var(--mut);display:block;margin-bottom:4px}
+#sigDlg input{width:100%;font:16px "B612",sans-serif;min-height:46px;padding:0 12px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--ink)}
+#sigPad{width:100%;height:180px;border:1px solid var(--ink);border-radius:4px;background:#fff;touch-action:none;display:block}
+#sigDlg .acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+#sigDlg .go{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:700;flex:1}
+#sigErr{color:var(--red);font-size:14px;min-height:20px;margin-top:6px}
+</style>
+<form id="sigForm" method="dialog">
+  <h3>Close flight plan</h3>
+  <p class="note" style="margin:0">Your signature confirms the entries. It is added to the OFP with name, licence number and UTC time.</p>
+  <div class="two">
+    <div><label for="sigName">Commander name</label><input id="sigName" autocomplete="name"></div>
+    <div><label for="sigLic">Licence or staff number</label><input id="sigLic" autocapitalize="characters"></div>
+  </div>
+  <label for="sigPad">Signature</label>
+  <canvas id="sigPad"></canvas>
+  <div id="sigErr"></div>
+  <div class="acts"><button type="submit" class="go" id="sigOk">Sign and close</button><button type="button" id="sigClear">Clear signature</button><button type="button" id="sigCancel">Cancel</button></div>
+</form>
+</dialog>
 
 </div>
 
@@ -658,7 +688,7 @@ async function pdfToGridPages(doc) {
 // Pure function, no dependencies: runs identically in Node (tests) and the browser.
 
 const PARSER_VERSION = 3;
-const APP_VERSION = '0.18';
+const APP_VERSION = '0.19';
 
 function parseLidoOfp(pages) {
   const warnings = [];
@@ -1195,7 +1225,34 @@ async function fillOfpPdf(pdfjs, PDFLib, bytes, v) {
     pg.drawText(w.text, { x, y, size, font, color: ink });
   }
   if (v.closedNote) { const pg = outPages[0], g = pages[0]; pg.drawText(v.closedNote, { x: g.x0, y: Math.min(...g.ys) - 18, size: 9, font, color: ink }); }
+  if (v.record) await addRecordPages(out, PDFLib, v.record);
   return { bytes: await out.save(), count: writes.length };
+}
+
+// Appends the record page(s): commander sign-off, hashes, all entries and the change log.
+async function addRecordPages(out, PDFLib, r) {
+  const reg = await out.embedFont(PDFLib.StandardFonts.Courier), bold = await out.embedFont(PDFLib.StandardFonts.CourierBold);
+  const first = out.getPages()[0], W = first.getWidth(), H = first.getHeight(), M = 50, ink = PDFLib.rgb(0.08, 0.1, 0.12), blue = PDFLib.rgb(0.05, 0.22, 0.62);
+  let pg, y;
+  const newPage = () => { pg = out.addPage([W, H]); y = H - M; pg.drawText('FLIGHT FOLDER RECORD  ' + r.title, { x: M, y, size: 11, font: bold, color: ink }); y -= 22; };
+  const line = (t, o = {}) => { if (y < M + 14) newPage(); const size = o.size || 9; pg.drawText(String(t).slice(0, o.max || 95), { x: M + (o.indent || 0), y, size, font: o.bold ? bold : reg, color: o.color || ink }); y -= o.gap || 12; };
+  newPage();
+  line('COMMANDER SIGN-OFF', { bold: true, size: 10, gap: 14 });
+  line(`NAME     ${r.sig.name}`); line(`LICENCE  ${r.sig.lic}`); line(`SIGNED   ${r.sig.when}`);
+  if (r.sig.png) {
+    const img = await out.embedPng(r.sig.png), w = 200, h = w * img.height / img.width;
+    if (y - h < M + 14) newPage();
+    pg.drawImage(img, { x: M, y: y - h + 4, width: w, height: h }); y -= h + 10;
+    pg.drawLine({ start: { x: M, y: y + 6 }, end: { x: M + 220, y: y + 6 }, thickness: 0.5, color: ink }); y -= 8;
+  }
+  y -= 6; line('INTEGRITY', { bold: true, size: 10, gap: 14 });
+  r.hashes.forEach(([k, h]) => { line(k); line(h, { indent: 12, color: blue }); });
+  line('The record hash covers all entries and the sign-off listed below (SHA-256 over their JSON).', { size: 8 });
+  y -= 6; line('ENTRIES', { bold: true, size: 10, gap: 14 });
+  r.rows.forEach(([k, v]) => line(`${(k + ' ').padEnd(30, '.')} ${v}`, { color: blue }));
+  y -= 6; line('CHANGE LOG (UTC)', { bold: true, size: 10, gap: 14 });
+  if (!r.log.length) line('No changes recorded.');
+  r.log.forEach(([t, k, v]) => line(`${t}  ${(k + ' ').padEnd(28, '.')} ${v}`));
 }
 
 // Enroute computations: revised times from takeoff time and fuel checks, fuel projections. Pure.
@@ -1498,6 +1555,8 @@ const AIRLINE = AIRLINES.aerologic;
 const gKey = o => `eff.ground.${o.meta.flight}.${o.meta.day}${o.meta.month}.${o.meta.ofpNo}`;
 let G = { in: {}, done: {}, post: {} };
 const gLoad = o => { try { G = JSON.parse(localStorage.getItem(gKey(o)) || 'null') || { in: {}, post: {} }; } catch (e) { G = { in: {}, post: {} }; } G.in = G.in || {}; G.post = G.post || {}; };
+// change log for the record page: what was entered when (UTC), kept with the flight
+function logEv(what, val) { G.log = G.log || []; const last = G.log[G.log.length - 1]; const e = { t: Date.now(), utc: nowTod(), what, val: val == null || val === '' ? '(cleared)' : String(val) }; if (last && last.what === what && e.t - last.t < 60000) G.log[G.log.length - 1] = e; else G.log.push(e); }
 const gSave = () => { try { localStorage.setItem(gKey(OFP), JSON.stringify(G)); } catch (e) {} };
 
 function atcRoute(o) {
@@ -1645,16 +1704,16 @@ function renderFuelOrder() {
 }
 $('foLed').addEventListener('input', e => {
   const map = { 'fo-ops': 'ops', 'fo-cmd': 'cmd', 'fo-taxi': 'taxi' }, k = map[e.target.id]; if (!k) return;
-  G.fuel = G.fuel || {}; G.fuel[k] = e.target.value.trim(); gSave(); renderFuelOrder(); updateBadges();
+  G.fuel = G.fuel || {}; G.fuel[k] = e.target.value.trim(); logEv({ ops: 'OPS extra', cmd: 'Commander discretion', taxi: 'Taxi fuel' }[k], G.fuel[k]); gSave(); renderFuelOrder(); updateBadges();
 });
 $('foLed').addEventListener('change', e => {
   G.fuel = G.fuel || {};
-  if (e.target.id === 'fo-altn') G.fuel.altn = e.target.value; else if (e.target.id === 'fo-nic') G.fuel.nic = e.target.checked; else return;
+  if (e.target.id === 'fo-altn') { G.fuel.altn = e.target.value; logEv('Alternate', e.target.value); } else if (e.target.id === 'fo-nic') { G.fuel.nic = e.target.checked; logEv('No icing (N.I.C.)', e.target.checked ? 'yes' : 'no'); } else return;
   gSave(); renderFuelOrder(); updateBadges();
 });
-$('foLed').addEventListener('click', e => { const b = e.target.closest('[data-basis]'); if (!b) return; G.fuel = G.fuel || {}; G.fuel.basis = b.dataset.basis; gSave(); renderFuelOrder(); updateBadges(); });
-$('foOrder').addEventListener('click', e => { if (e.target.id !== 'fo-confirm') return; const c = fuelCalc(OFP); G.fuel = G.fuel || {}; G.fuel.confirmedBlock = c.block; G.fuel.confirmedAt = nowTod(); gSave(); renderFuelOrder(); updateBadges(); });
-$('lsSec').addEventListener('input', e => { const k = { 'ls-zfw': 'zfwAct', 'ls-fuel': 'blockAct' }[e.target.id]; if (!k) return; G.in[k] = e.target.value.trim(); gSave(); renderFuelOrder(); updateBadges(); });
+$('foLed').addEventListener('click', e => { const b = e.target.closest('[data-basis]'); if (!b) return; G.fuel = G.fuel || {}; G.fuel.basis = b.dataset.basis; logEv('Fuel plan', b.dataset.basis === 'rcf' ? 'RCF' : 'Standard'); gSave(); renderFuelOrder(); updateBadges(); });
+$('foOrder').addEventListener('click', e => { if (e.target.id !== 'fo-confirm') return; const c = fuelCalc(OFP); G.fuel = G.fuel || {}; G.fuel.confirmedBlock = c.block; G.fuel.confirmedAt = nowTod(); logEv('Fuel order confirmed', c.block + ' kg'); gSave(); renderFuelOrder(); updateBadges(); });
+$('lsSec').addEventListener('input', e => { const k = { 'ls-zfw': 'zfwAct', 'ls-fuel': 'blockAct' }[e.target.id]; if (!k) return; G.in[k] = e.target.value.trim(); logEv(k === 'zfwAct' ? 'Actual ZFW' : 'Actual block fuel', G.in[k]); gSave(); renderFuelOrder(); updateBadges(); });
 
 // ---------- Weather tab
 const WX_ORDER = ['Departure', 'Takeoff alternate', 'Destination', 'Dest alternate', 'RCF destination 2', 'Dest 2 alternate', 'ETOPS ERA', 'Fuel ERA', '3 % ERA', 'Info alternate'];
@@ -1900,19 +1959,20 @@ $('e-form').addEventListener('submit', ev => {
   const r = enr(OFP);
   const ata = nearestAbs(tod, r.rows[dlgIdx].eto);
   E.checks = (E.checks || []).filter(c => c.i !== dlgIdx).concat([{ i: dlgIdx, ata, fob: Math.round(fob * 10) / 10 }]);
+  logEv('Fuel check ' + OFP.navlog[dlgIdx].name, `${utc(ata)} UTC, ${(Math.round(fob * 10) / 10).toFixed(1)} t`); gSave();
   eSave(); $('e-dlg').close(); renderEnroute();
 });
-$('e-del').addEventListener('click', () => { E.checks = (E.checks || []).filter(c => c.i !== dlgIdx); eSave(); $('e-dlg').close(); renderEnroute(); });
+$('e-del').addEventListener('click', () => { E.checks = (E.checks || []).filter(c => c.i !== dlgIdx); logEv('Fuel check ' + OFP.navlog[dlgIdx].name, 'deleted'); gSave(); eSave(); $('e-dlg').close(); renderEnroute(); });
 $('e-cancel').addEventListener('click', () => $('e-dlg').close());
 $('e-prev').addEventListener('click', () => { if (dlgIdx > 1) openCheck(dlgIdx - 1); });
 $('e-next2').addEventListener('click', () => { if (dlgIdx < OFP.navlog.length - 1) openCheck(dlgIdx + 1); });
 $('e-dlg').addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; if (e.key === 'ArrowLeft' && dlgIdx > 1) openCheck(dlgIdx - 1); if (e.key === 'ArrowRight' && dlgIdx < OFP.navlog.length - 1) openCheck(dlgIdx + 1); });
 $('v-enroute').addEventListener('click', ev => { const t = ev.target.closest('[data-chk]'); if (t) openCheck(+t.dataset.chk); });
 $('e-past').addEventListener('click', () => { showPast = !showPast; renderEnroute(); });
-const setTk = v => { E.tkof = v; eSave(); renderEnroute(); };
+const setTk = v => { E.tkof = v; logEv('Takeoff', v == null ? '' : utc(v) + ' UTC'); gSave(); eSave(); renderEnroute(); };
 $('e-tk').addEventListener('change', e => { const v = e.target.value.trim(); if (!v) return setTk(null); const t = hhmmToTod(v); if (t == null) { e.target.value = ''; return; } setTk(t); });
 $('e-tknow').addEventListener('click', () => setTk(nowTod()));
-const setOb = v => { G.in.offblk = v == null ? '' : utc(v); gSave(); renderEnroute(); };
+const setOb = v => { G.in.offblk = v == null ? '' : utc(v); logEv('Off-block', G.in.offblk ? G.in.offblk + ' UTC' : ''); gSave(); renderEnroute(); };
 $('e-offblk').addEventListener('change', e => { const v = e.target.value.trim(); if (!v) return setOb(null); const t = hhmmToTod(v); if (t == null) { e.target.value = ''; return; } setOb(t); });
 $('e-obnow').addEventListener('click', () => setOb(nowTod()));
 const eTimer = setInterval(() => { if (OFP && !$('v-enroute').hidden && !$('e-dlg').open) renderEnroute(); }, 15000);
@@ -1981,7 +2041,7 @@ function goTo(target) {
   setView(view); const el = $(target); if (el) { el.scrollIntoView({ block: 'center' }); el.focus(); }
 }
 $('p-ov').addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) goTo(b.dataset.go); });
-$('pform').addEventListener('input', e => { const k = e.target.id.slice(2); G.post[k] = e.target.value.trim(); gSave(); renderPost(); });
+$('pform').addEventListener('input', e => { const k = e.target.id.slice(2); G.post[k] = e.target.value.trim(); logEv({ ldg: 'Landing', onblk: 'On-block', fuel: 'Arrival fuel' }[k], G.post[k]); gSave(); renderPost(); });
 $('pform').addEventListener('submit', e => e.preventDefault());
 
 // ---------- Close flight plan and filled OFP
@@ -2012,33 +2072,112 @@ function buildFillValues(o) {
   };
 }
 function applyClosedState() { document.body.classList.toggle('closed', !!(OFP && G.closed)); }
+const OFP_MAIL_DEFAULT = '';
+const ofpMail = () => { try { const v = localStorage.getItem('eff.ofpMail'); return v == null ? OFP_MAIL_DEFAULT : v; } catch (e) { return OFP_MAIL_DEFAULT; } };
+function renderClose(miss) {
+  const el = $('p-close');
+  if (G.closed) el.innerHTML = `<span class="st2">Flight plan closed at ${utc(G.closed.at)} UTC${G.closed.name ? ' · signed by ' + esc(G.closed.name) : ''}</span>
+    <div class="sendrow"><label for="p-mail">Send to</label><input id="p-mail" type="email" inputmode="email" autocapitalize="off" placeholder="ops@airline.com" value="${esc(ofpMail())}"><button type="button" id="p-copy">Copy address</button></div>
+    <button type="button" class="cl" id="p-send">Send OFP</button><button type="button" id="p-dl">Download</button><button type="button" id="p-reopen">Reopen</button>
+    <p class="msg2" id="p-dlmsg">The original OFP with all entries in blue, plus a record page with your signature, the change log and SHA-256 hashes. Entries are locked while the flight plan is closed.</p>`;
+  else if (miss) el.innerHTML = `<p class="msg2" style="flex-basis:auto">Close flight plan becomes available when all ${miss === 1 ? 'remaining entry is' : miss + ' remaining entries are'} complete.</p>`;
+  else el.innerHTML = `<button type="button" class="cl" id="p-closebtn">Close flight plan</button><p class="msg2" style="flex-basis:auto;margin:0">All entries are complete. You sign when closing.</p>`;
+  applyClosedState();
+}
+// ---- signature pad
+let sigInk = false;
+function sigSetup() {
+  const c = $('sigPad'), r = c.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  c.width = Math.round(r.width * d); c.height = Math.round(r.height * d);
+  const x = c.getContext('2d'); x.lineWidth = 2.4 * d; x.lineCap = x.lineJoin = 'round'; x.strokeStyle = '#0D3A9E'; sigInk = false;
+}
+{
+  const c = $('sigPad'); let down = false;
+  const pt = e => { const r = c.getBoundingClientRect(), d = c.width / r.width; return [(e.clientX - r.left) * d, (e.clientY - r.top) * d]; };
+  c.addEventListener('pointerdown', e => { down = true; c.setPointerCapture(e.pointerId); const x = c.getContext('2d'), [a, b] = pt(e); x.beginPath(); x.moveTo(a, b); });
+  c.addEventListener('pointermove', e => { if (!down) return; const x = c.getContext('2d'), [a, b] = pt(e); x.lineTo(a, b); x.stroke(); sigInk = true; });
+  c.addEventListener('pointerup', () => { down = false; }); c.addEventListener('pointercancel', () => { down = false; });
+}
+function openSign() {
+  let pic = {}; try { pic = JSON.parse(localStorage.getItem('eff.pic') || '{}'); } catch (e) {}
+  $('sigName').value = pic.name || ''; $('sigLic').value = pic.lic || ''; $('sigErr').textContent = '';
+  $('sigDlg').showModal(); requestAnimationFrame(sigSetup);
+}
+$('sigClear').addEventListener('click', sigSetup);
+$('sigCancel').addEventListener('click', () => $('sigDlg').close());
+$('sigForm').addEventListener('submit', ev => {
+  ev.preventDefault();
+  const name = $('sigName').value.trim(), lic = $('sigLic').value.trim();
+  if (!name || !lic) { $('sigErr').textContent = 'Enter your name and licence or staff number.'; return; }
+  if (!sigInk) { $('sigErr').textContent = 'Sign in the field above.'; return; }
+  try { localStorage.setItem('eff.pic', JSON.stringify({ name, lic })); } catch (e) {}
+  G.closed = { at: nowTod(), t: Date.now(), name, lic, sig: $('sigPad').toDataURL('image/png') };
+  logEv('Flight plan closed and signed', name + ' / ' + lic); gSave(); $('sigDlg').close(); renderPost();
+});
+// ---- record, hashes and the final PDF
+const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+async function sha256(data) { try { return hex(await crypto.subtle.digest('SHA-256', data)); } catch (e) { return 'not available on this device'; } }
+const dataUrlBytes = u => { const s = atob(u.split(',')[1] || ''), b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b; };
+function recordRows(o) {
+  const v = buildFillValues(o), c = fuelCalc(o), P = G.post || {}, rows = [];
+  const add = (k, x) => { if (x != null && x !== '') rows.push([k, String(x)]); };
+  add('Flight', `${o.meta.flight} ${o.meta.origin.icao}-${o.meta.dest.icao} ${o.meta.day}${o.meta.month}${o.meta.year || ''}`); add('Registration', o.meta.reg); add('OFP number', o.meta.ofpNo);
+  add('Fuel plan', c.basis === 'rcf' ? 'RCF' : 'Standard'); add('Block fuel ordered', c.F.confirmedBlock != null ? c.F.confirmedBlock + ' kg' : '');
+  add('OPS extra / CMD discretion', `${c.ops} / ${c.cmd} kg`); add('Taxi fuel', c.taxi + ' kg');
+  add('Actual ZFW', c.zfwAct != null ? c.zfwAct + ' kg' : ''); add('Actual block fuel', c.blockAct != null ? c.blockAct + ' kg' : '');
+  add('Off-block', v.offblk ? v.offblk + ' UTC' : ''); add('Takeoff', E.tkof != null ? utc(E.tkof) + ' UTC' : '');
+  (E.checks || []).slice().sort((a, b) => a.i - b.i).forEach(ch => add('Fuel check ' + o.navlog[ch.i].name, `${utc(ch.ata)} UTC  ${ch.fob.toFixed(1)} t`));
+  add('Landing', P.ldg ? P.ldg + ' UTC' : ''); add('On-block', P.onblk ? P.onblk + ' UTC' : ''); add('Block time', v.blockTime ? v.blockTime.slice(0, 2) + ':' + v.blockTime.slice(2) : ''); add('Arrival fuel', P.fuel ? P.fuel + ' t' : '');
+  return rows;
+}
+async function makeFilledPdf() {
+  const bytes = loadPdfBytes(OFP);
+  if (!bytes) throw new Error('The original PDF is not stored on this device. Load the same OFP again (Load new OFP).');
+  if (!window.PDFLib) throw new Error('PDF writer not loaded.');
+  const m = OFP.meta, C = G.closed || {};
+  const rows = recordRows(OFP), log = (G.log || []).map(e => [utc(e.utc), e.what, e.val]);
+  const sig = { name: C.name || '-', lic: C.lic || '-', when: C.at != null ? utc(C.at) + ' UTC' : '-' };
+  const recHash = await sha256(new TextEncoder().encode(JSON.stringify({ rows, log, sig })));
+  const v = buildFillValues(OFP);
+  v.closedNote = C.at != null ? `FLIGHT PLAN CLOSED ${utc(C.at)} UTC${C.name ? ' BY ' + C.name.toUpperCase() + ' (' + C.lic + ')' : ''} · ENTRIES IN BLUE · RECORD PAGE AT END` : null;
+  v.record = { title: `${m.flight} ${m.origin.icao}-${m.dest.icao} ${m.day}${m.month}`, rows, log, sig: Object.assign({ png: C.sig ? dataUrlBytes(C.sig) : null }, sig),
+    hashes: [['Original OFP as received (SHA-256)', await sha256(bytes)], ['Record of entries and sign-off (SHA-256)', recHash]] };
+  const r = await fillOfpPdf(pdfjsLib, PDFLib, bytes, v);
+  return { bytes: r.bytes, count: r.count, name: `OFP ${m.flight} ${m.day}${m.month} ${m.origin.icao}-${m.dest.icao} signed.pdf`, hash: await sha256(r.bytes) };
+}
 async function downloadFilled() {
   const msg = $('p-dlmsg'); msg.textContent = 'Preparing the PDF …';
   try {
-    const bytes = loadPdfBytes(OFP);
-    if (!bytes) { msg.textContent = 'The original PDF is not stored on this device. Load the same OFP again (New OFP), then download.'; return; }
-    if (!window.PDFLib) { msg.textContent = 'PDF writer not loaded (offline?).'; return; }
-    const r = await fillOfpPdf(pdfjsLib, PDFLib, bytes, buildFillValues(OFP));
-    const m = OFP.meta, name = `OFP ${m.flight} ${m.day}${m.month} ${m.origin.icao}-${m.dest.icao} filled.pdf`;
-    const blob = new Blob([r.bytes], { type: 'application/pdf' });
+    const f = await makeFilledPdf(), blob = new Blob([f.bytes], { type: 'application/pdf' });
     const dl = window.claude && claude.use ? await claude.use('downloads') : null;
-    if (dl) await dl.save({ filename: name, data: blob });
-    else { const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); }
-    msg.textContent = `Saved: ${name} (${r.count} entries).`;
+    if (dl) await dl.save({ filename: f.name, data: blob });
+    else { const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); }
+    msg.textContent = `Saved: ${f.name}. File SHA-256 ${f.hash}`;
   } catch (e) { msg.textContent = e && e.code === 'declined' ? 'Download cancelled.' : 'Could not create the PDF: ' + (e.message || e.code || e); }
 }
-function renderClose(miss) {
-  const el = $('p-close');
-  if (G.closed) el.innerHTML = `<span class="st2">Flight plan closed at ${utc(G.closed.at)} UTC</span><button type="button" class="cl" id="p-dl">Download filled OFP</button><button type="button" id="p-reopen">Reopen</button><p class="msg2" id="p-dlmsg">The original OFP with all entries added in blue. Entries are locked while the flight plan is closed.</p>`;
-  else if (miss) el.innerHTML = `<p class="msg2" style="flex-basis:auto">Close flight plan becomes available when all ${miss === 1 ? 'remaining entry is' : miss + ' remaining entries are'} complete.</p>`;
-  else el.innerHTML = `<button type="button" class="cl" id="p-closebtn">Close flight plan</button><p class="msg2" style="flex-basis:auto;margin:0">All entries are complete.</p>`;
-  applyClosedState();
+async function sendOfp() {
+  const msg = $('p-dlmsg'), to = ofpMail();
+  msg.textContent = 'Preparing the PDF …';
+  try {
+    const f = await makeFilledPdf(), m = OFP.meta;
+    const file = new File([f.bytes], f.name, { type: 'application/pdf' });
+    const text = `OFP ${m.flight} ${m.origin.icao}-${m.dest.icao} ${m.day}${m.month}, closed and signed by ${(G.closed && G.closed.name) || ''}.\nFile SHA-256: ${f.hash}${to ? '\nTo: ' + to : ''}`;
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: f.name, text });
+      logEv('OFP shared', to || 'share sheet'); gSave();
+      msg.textContent = `Shared ${f.name}${to ? '. Choose Mail and send it to ' + to : ''}. File SHA-256 ${f.hash}`;
+    } else { await downloadFilled(); msg.textContent += ` Sharing is not available here: attach the downloaded PDF to an email${to ? ' to ' + to : ''}.`; }
+  } catch (e) { msg.textContent = e && e.name === 'AbortError' ? 'Sending cancelled.' : 'Could not send: ' + (e.message || e); }
 }
 $('p-close').addEventListener('click', e => {
-  if (e.target.id === 'p-closebtn') { G.closed = { at: nowTod() }; gSave(); renderPost(); }
-  else if (e.target.id === 'p-reopen') { delete G.closed; gSave(); renderPost(); }
-  else if (e.target.id === 'p-dl') downloadFilled();
+  const id = e.target.id;
+  if (id === 'p-closebtn') openSign();
+  else if (id === 'p-reopen') { delete G.closed; logEv('Flight plan reopened', ''); gSave(); renderPost(); }
+  else if (id === 'p-dl') downloadFilled();
+  else if (id === 'p-send') sendOfp();
+  else if (id === 'p-copy') { const v = ofpMail(); if (!v) { $('p-dlmsg').textContent = 'Enter the address first.'; return; } navigator.clipboard.writeText(v).then(() => { $('p-dlmsg').textContent = 'Address copied: ' + v; }, () => { $('p-dlmsg').textContent = 'Copy not allowed here. Address: ' + v; }); }
 });
+$('p-close').addEventListener('change', e => { if (e.target.id === 'p-mail') { try { localStorage.setItem('eff.ofpMail', e.target.value.trim()); } catch (x) {} } });
 
 // collapsible briefing sections: heading toggles its section, state remembered on this device
 const SECS = [['profile', '#profTitle', '#profile .wrap'], ['weather', '#wxTitle', '#weather .wrap'], ['fuel', '#fuelTitle', '#fuel .grid2 > div:first-child'], ['weights', '#wTitle', '#weights'], ['rcf', '#rcfBox h2', '#rcfBox'], ['edto', '#edtoTitle', '#edto'], ['alternates', '#alternates h2', '#alternates .wrap']];
