@@ -849,18 +849,23 @@ function parseLidoOfp(pages) {
   if (ri >= 0) for (let k = ri + 1; k < T.length && !/^-{10,}/.test(T[k]); k++) if (T[k].trim()) ofp.remarks.push(T[k].trim());
 
   // ---------- Fuel page
-  const fi = find(/^\s+TO DEST \S+/);
+  // Two layouts: with RCF a two-column block under "TO DEST … TO DEST2", without RCF a single column starting at TRIP
+  let fi = find(/^\s+TO DEST \S+/);
+  if (fi < 0) { const ti = find(/^TRIP\s+\d+\s+\d{2}\.\d{2}/); if (ti >= 0) fi = ti - 1; }
   if (fi >= 0) {
-    const h = /TO DEST (\S+)(?:\s+TO DEST2 (\S+))?(?:\s+LW\s+(\d+))?/.exec(T[fi]);
-    const std = { dest: h[1] }, alt = h[2] ? { dest: h[2], lw: h[3] ? +h[3] : null } : null;
+    const h = /TO DEST (\S+)(?:\s+TO DEST2 (\S+))?(?:\s+LW\s+(\d+))?/.exec(T[fi]) || [];
+    const std = { dest: h[1] || (ofp.meta.dest && ofp.meta.dest.icao) }, alt = h[2] ? { dest: h[2], lw: h[3] ? +h[3] : null } : null;
     const key = n => n.startsWith('CONT') ? 'cont' : n === 'ALTN' || n === 'ALTN2' ? 'altn' : n === 'CFS ADDFU' ? 'addfu' : n.toLowerCase();
     const rowRe = /^(TRIP|CONT\S*|ALTN2?|FINRES|CFS ADDFU|ETOPS|REQTOF)\s+(\d+)\s+(\d{2}\.\d{2})(?:\s+([A-Z]{4}))?/;
     let k = fi + 1;
     for (; k < T.length; k++) {
-      const s = T[k]; const a = rowRe.exec(s.slice(0, 35)); const b = rowRe.exec(s.slice(35).trim());
+      const s = T[k];
+      if (/^[+=\-!]\s*$/.test(s) || !s.trim()) continue;
+      const a = rowRe.exec(s.slice(0, 35)); const b = rowRe.exec(s.slice(35).trim());
       if (!a) break;
       std[key(a[1])] = { kg: +a[2], min: hDotMm(a[3]), label: a[1], stn: a[4] || null };
       if (b && alt) alt[key(b[1])] = { kg: +b[2], min: hDotMm(b[3]), label: b[1], stn: b[4] || null };
+      if (a[1] === 'REQTOF') break;
     }
     ofp.fuel.standard = std; if (alt) ofp.fuel.dest2 = alt;
     const rc = find(/^\s+RCF TO\s+\S+/, fi);
@@ -879,6 +884,8 @@ function parseLidoOfp(pages) {
       }
       ofp.fuel.rcf = rcf;
     }
+    if (!ofp.fuel.rcf) { const rc2 = find(/^REQTOF\s+\d+\s+.*\(CORRECTED\)/, fi); if (rc2 >= 0) std.reqtofCorr = { kg: +/^REQTOF\s+(\d+)/.exec(T[rc2])[1], min: null, label: 'REQTOF', stn: null }; }
+    const op = find(/^OPS EXTRA\s+\d+\s+\d{2}\.\d{2}/, fi); if (op >= 0) { const r = /^OPS EXTRA\s+(\d+)\s+(\d{2}\.\d{2})/.exec(T[op]); ofp.fuel.opsPlan = { kg: +r[1], min: hDotMm(r[2]) }; }
     const nic = find(/^N\.I\.C\.\s+(\d+)/, fi); if (nic >= 0) ofp.fuel.nic = +/^N\.I\.C\.\s+(\d+)/.exec(T[nic])[1];
     const pos = find(/POSS\s+\d+/, fi); if (pos >= 0) ofp.fuel.possExtra = +/POSS\s+(\d+)/.exec(T[pos])[1];
     const tx = find(/^TAXI\s/, fi); if (tx >= 0) { const r = /(\d+)\/(\d{2}\.\d{2})/.exec(T[tx]); if (r) ofp.fuel.taxi = { kg: +r[1], min: hDotMm(r[2]) }; }
@@ -1102,7 +1109,7 @@ async function fillOfpPdf(pdfjs, PDFLib, bytes, v) {
     const s = pages[pi][li], m = afterRe.exec(s); if (!m) return;
     const re = /\.{3,}/g; re.lastIndex = m.index + m[0].length; let d, k = 0;
     while ((d = re.exec(s))) { if (k++ === nth) break; }
-    if (!d) return;
+    if (!d || d.index - (m.index + m[0].length) > 12) return; // only the field right after the label
     text = String(text); const end = d.index + d[0].length - 1;
     put(pi, li, Math.max(d.index, end - text.length + 1), text, d.index, d[0].length);
   };
@@ -1147,7 +1154,7 @@ async function fillOfpPdf(pdfjs, PDFLib, bytes, v) {
   }
 
   // ---- fuel page: dotted placeholders
-  const fpAnchor = find(/^\s+TO DEST \S+/) || [0, 0];
+  const fpAnchor = find(/^\s+TO DEST \S+/) || find(/^TRIP\s+\d+\s+\d{2}\.\d{2}/) || [0, 0];
   const fx = (re, text, after = re, nth = 0) => { const f = find(re, fpAnchor); if (f) fillDots(f[0], f[1], after, text, nth); };
   fx(/^ALTN DIFF\s/, v.altnDiff, /^ALTN DIFF/);
   fx(/^OPS EXTRA\s/, v.ops, /^OPS EXTRA/);
@@ -1544,7 +1551,7 @@ function fuelCalc(o) {
   const alts = o.alternates, altSel = F.altn || (alts[0] && alts[0].icao), alt = alts.find(a => a.icao === altSel);
   const altnDiff = alt && alt.diffFuel != null ? alt.diffFuel : 0;
   const nic = F.nic && o.fuel.nic ? o.fuel.nic : 0;
-  const ops = kgSmall(F.ops) || 0, cmd = kgSmall(F.cmd) || 0;
+  const opsPlan = o.fuel.opsPlan ? o.fuel.opsPlan.kg : 0, ops = kgSmall(F.ops) ?? opsPlan, cmd = kgSmall(F.cmd) || 0;
   const taxiPlan = o.fuel.taxi ? o.fuel.taxi.kg : 0, taxi = kgSmall(F.taxi) ?? taxiPlan;
   const req = reqtof == null ? null : reqtof + altnDiff - nic;
   const acttof = req == null ? null : req + ops + cmd, block = acttof == null ? null : acttof + taxi;
@@ -1575,7 +1582,7 @@ function renderFuelOrder() {
     rows.push(`<tr><td>Fuel plan ${o.fuel.rcf ? `<span class="seg2" style="margin-left:8px"><button type="button" data-basis="rcf" aria-pressed="${c.basis === 'rcf'}">RCF</button><button type="button" data-basis="std" aria-pressed="${c.basis === 'std'}">Standard</button></span>` : ''}</td><td class="op"></td><td>REQTOF${c.set && c.set.reqtofCorr ? '<small>corrected</small>' : ''}</td><td>${fmt(c.reqtof)}</td></tr>`);
     if (c.alts.length > 1) rows.push(`<tr><td>Alternate <select id="fo-altn" style="margin-left:8px">${opt}</select></td><td class="op">+</td><td>ALTN DIFF</td><td>${sgnKg(c.altnDiff)}</td></tr>`);
     if (o.fuel.nic) rows.push(`<tr><td><label><input type="checkbox" id="fo-nic"${c.F.nic ? ' checked' : ''}> No icing expected</label></td><td class="op">−</td><td>N.I.C.</td><td>${fmt(c.nic)}</td></tr>`);
-    rows.push(`<tr><td>OPS extra<small>possible ${fmt(o.fuel.possExtra)} kg${o.weights.underloadLimit ? ' (' + esc(o.weights.underloadLimit) + ' limited)' : ''}</small></td><td class="op">+</td><td><input type="text" id="fo-ops" inputmode="numeric" placeholder="0" value="${esc(c.F.ops || '')}"></td><td>${fmt(c.ops)}</td></tr>`);
+    rows.push(`<tr><td>OPS extra${o.fuel.opsPlan ? `<small>OFP ${fmt(o.fuel.opsPlan.kg)} kg</small>` : ''}<small>possible ${fmt(o.fuel.possExtra)} kg${o.weights.underloadLimit ? ' (' + esc(o.weights.underloadLimit) + ' limited)' : ''}</small></td><td class="op">+</td><td><input type="text" id="fo-ops" inputmode="numeric" placeholder="${o.fuel.opsPlan ? o.fuel.opsPlan.kg : 0}" value="${esc(c.F.ops || '')}"></td><td>${fmt(c.ops)}</td></tr>`);
     rows.push(`<tr><td>Commander's discretion</td><td class="op">+</td><td><input type="text" id="fo-cmd" inputmode="numeric" placeholder="0" value="${esc(c.F.cmd || '')}"></td><td>${fmt(c.cmd)}</td></tr>`);
     rows.push(`<tr class="tot"><td>Takeoff fuel</td><td class="op">=</td><td>ACTTOF</td><td>${fmt(c.acttof)}</td></tr>`);
     rows.push(`<tr><td>Taxi fuel<small>OFP ${fmt(c.taxiPlan)} kg${o.fuel.taxi ? ', ' + hm(o.fuel.taxi.min) : ''}</small></td><td class="op">+</td><td><input type="text" id="fo-taxi" inputmode="numeric" placeholder="${c.taxiPlan}" value="${esc(c.F.taxi || '')}"></td><td>${fmt(c.taxi)}</td></tr>`);
