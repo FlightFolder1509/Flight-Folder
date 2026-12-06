@@ -229,6 +229,8 @@ td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-sp
 th:first-child,td:first-child{text-align:left;padding-left:0}
 td small{color:var(--mut);margin-left:6px}
 tr.sum td{font-weight:600;border-top:1px solid var(--ink);border-bottom:0}
+td.more{color:var(--red);font-weight:700}td.less{color:var(--grn);font-weight:700}
+#fuelTab td,#fuelTab th{padding:8px 12px}#fuelTab td:first-child,#altTab td:nth-child(2){font-family:"B612",sans-serif}#fuelTab td{border-bottom-color:color-mix(in srgb,var(--line) 60%,transparent)}
 .facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(12em,1fr));gap:10px 24px;margin-top:18px}
 .fact{border-top:1px solid var(--line);padding-top:8px}
 .fact b{display:block;font:600 17px/1.3 "B612 Mono",monospace;white-space:nowrap}
@@ -301,13 +303,13 @@ details.log summary{cursor:pointer;min-height:44px;display:flex;align-items:cent
 .fchk .ok{color:var(--grn)}.fchk .bad{color:var(--red)}.fchk .wn{color:var(--amb)}
 .confirm{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600;width:100%}
 .confirmed{display:flex;align-items:center;gap:10px;color:var(--grn);font-weight:600}
-.ls{display:grid;grid-template-columns:repeat(2,minmax(0,13em)) minmax(0,1fr);gap:14px 22px;align-items:end}
-@media(max-width:1000px){.ls{grid-template-columns:repeat(2,minmax(0,1fr))}.ls .lsres{grid-column:1/-1}}
+.ls{display:grid;grid-template-columns:minmax(0,20em);gap:18px;align-items:start}
+.ls .lsres{max-width:44em}
 .ls label{font-size:13px;color:var(--mut);display:block;margin-bottom:4px}
 .ls input{width:100%;font:600 24px "B612 Mono",monospace;min-height:54px;padding:0 12px;border-radius:8px;border:2px solid color-mix(in srgb,var(--amb) 70%,var(--line));background:var(--bg);color:var(--ink)}
 .ls input:not(:placeholder-shown){border-color:var(--line)}
 .ls input:focus{outline:3px solid var(--cyan);outline-offset:0}
-.ls .hint{font-size:13px;color:var(--mut);margin-top:4px;min-height:18px}
+.ls .hint{font-size:13px;color:var(--mut);margin-top:4px;min-height:36px}
 </style>
 <div id="v-fuel" hidden><section class="band" style="padding-top:22px"><div class="wrap">
 <div class="fo" id="fuelOrderSec">
@@ -688,7 +690,7 @@ async function pdfToGridPages(doc) {
 // Pure function, no dependencies: runs identically in Node (tests) and the browser.
 
 const PARSER_VERSION = 3;
-const APP_VERSION = '0.19';
+const APP_VERSION = '0.20';
 
 function parseLidoOfp(pages) {
   const warnings = [];
@@ -1381,7 +1383,7 @@ function show(o) {
   $('fid').innerHTML = `${esc(m.flight)} ${esc(m.origin.icao)}–${esc(m.dest.icao)} <span>${esc(reg(m.reg))} · ${esc(m.day + m.month)} · OFP ${esc(m.ofpNo)}</span>`;
   const tof = o.fuel.rcf ? (o.fuel.rcf.reqtofCorr || o.fuel.rcf.reqtof) : o.fuel.standard && (o.fuel.standard.reqtofCorr || o.fuel.standard.reqtof);
   const arrD = staDiff(toMin(m.dest.eldt), toMin(m.dest.sta));
-  const k = [[`${m.origin.std} / ${m.origin.etot}`, 'STD / ETOT UTC'], [`${m.dest.eldt} / ${m.dest.sta}`, `ELDT / STA · ${arrText(arrD)}`, arrD == null ? '' : arrD > 0 ? 'late' : 'early'], [hm(toMin(m.flightTime)), 'Flight time'], [hm(toMin(m.blockSked)), 'Block (sched.)'], [`${fmt(m.totalDist)} NM`, 'Distance'], [`${m.avgWind > 0 ? '+' : ''}${m.avgWind} kt`, 'Avg wind'], [String(m.costIndex), 'Cost index'], [tof ? `${fmt(tof.kg)} kg` : '–', o.fuel.rcf ? 'REQTOF (RCF)' : 'REQTOF']];
+  const k = [[`${m.origin.std} / ${m.origin.etot}`, 'STD / ETOT UTC'], [`${m.dest.eldt} / ${m.dest.sta}`, `ELDT / STA · ${arrText(arrD)}`, arrD == null ? '' : arrD > 0 ? 'late' : 'early'], [hm(toMin(m.flightTime)), 'Flight time'], [hm(toMin(m.blockSked)), 'Block (sched.)'], [`${fmt(m.totalDist)} NM`, 'Distance'], [`${m.avgWind > 0 ? '+' : ''}${m.avgWind} kt`, 'Avg wind'], [String(m.costIndex), 'Cost index']];
   $('kpis').innerHTML = k.map(([v, l, c]) => `<div class="kpi ${c || ''}"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('');
 
   // checks
@@ -1399,21 +1401,22 @@ function show(o) {
 function renderFuel(o) {
   const cols = [['Standard', o.fuel.standard], ['RCF', o.fuel.rcf], ['Dest 2', o.fuel.dest2]].filter(c => c[1]);
   const rows = [['trip', 'Trip'], ['cont', 'Contingency'], ['altn', 'Alternate'], ['finres', 'Final Reserve'], ['addfu', 'Additional'], ['etops', 'ETOPS']];
-  const cell = v => v ? `${fmt(v.kg)}<small>${v.min != null ? hm(v.min) : ''}${v.stn ? ' ' + esc(v.stn) : ''}</small>` : '–';
-  let h = `<thead><tr><th></th>${cols.map(([n, f]) => `<th>${esc(n)} ${esc(f.dest)}</th>`).join('')}</tr></thead><tbody>`;
-  h += rows.map(([k, l]) => `<tr><td>${l}${k === 'cont' && o.fuel.rcf ? '' : ''}</td>${cols.map(([, f]) => `<td>${cell(f[k])}${f[k] && f[k].label && f[k].label !== l.toUpperCase() && k === 'cont' ? `<small>${esc(f[k].label)}</small>` : ''}</td>`).join('')}</tr>`).join('');
+  const cell = v => v ? fmt(v.kg) : '–';
+  let h = `<thead><tr><th>kg</th>${cols.map(([n, f]) => `<th>${esc(n)} ${esc(f.dest)}</th>`).join('')}</tr></thead><tbody>`;
+  h += rows.map(([k, l]) => `<tr><td>${l}${k === 'cont' && o.fuel.rcf ? '' : ''}</td>${cols.map(([, f]) => `<td>${cell(f[k])}</td>`).join('')}</tr>`).join('');
   h += `<tr class="sum"><td>REQTOF</td>${cols.map(([, f]) => `<td>${cell(f.reqtof)}</td>`).join('')}</tr></tbody>`;
   $('fuelTab').innerHTML = h;
   $('fuelTitle').textContent = o.fuel.rcf ? `Fuel: RCF plan, ${fmt((o.fuel.rcf.reqtofCorr || o.fuel.rcf.reqtof).kg)} kg for takeoff` : 'Fuel';
   const f = o.fuel, facts = [];
   if (f.rcf && f.rcf.reqtofCorr) facts.push([`${fmt(f.rcf.reqtofCorr.kg)} kg`, 'REQTOF corrected (rounded)']);
-  if (f.taxi) facts.push([`${fmt(f.taxi.kg)} kg · ${hm(f.taxi.min)}`, 'Taxi']);
+  if (f.taxi) facts.push([`${fmt(f.taxi.kg)} kg`, 'Taxi']);
   if (o.rampFuel != null) facts.push([`${t1(o.rampFuel)} t`, 'Minimum block (nav log)']);
   if (f.possExtra != null) facts.push([`${fmt(f.possExtra)} kg`, `Possible extra (${o.weights.underloadLimit || ''} limited)`]);
-  if (f.tankCap) facts.push([`${fmt(f.tankCap)} kg`, 'Tank capacity']);
-  if (f.zfwPlus || f.zfwMinus) facts.push([`${f.zfwPlus && f.zfwPlus.kg != null ? '+' + fmt(f.zfwPlus.kg) : 'n/a'} / ${f.zfwMinus && f.zfwMinus.kg != null ? '−' + fmt(f.zfwMinus.kg) : 'n/a'} kg`, 'REQTOF at ZFW ±1000 kg']);
-  facts.push([f.fl2000Below != null ? `+${fmt(f.fl2000Below)} kg` : 'n/a', 'Trip 2000 ft lower']);
-  $('fuelFacts').innerHTML = facts.map(([v, l]) => `<div class="fact"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('');
+  const minor = [];
+  if (f.zfwPlus || f.zfwMinus) minor.push(`ZFW ±1000 kg: REQTOF ${f.zfwPlus && f.zfwPlus.kg != null ? '+' + fmt(f.zfwPlus.kg) : 'n/a'} / ${f.zfwMinus && f.zfwMinus.kg != null ? '−' + fmt(f.zfwMinus.kg) : 'n/a'} kg`);
+  if (f.fl2000Below != null) minor.push(`2000 ft lower: trip +${fmt(f.fl2000Below)} kg`);
+  if (f.tankCap) minor.push(`Tank capacity ${fmt(f.tankCap)} kg`);
+  $('fuelFacts').innerHTML = facts.map(([v, l]) => `<div class="fact"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('') + (minor.length ? `<p class="note" style="grid-column:1/-1;margin:2px 0 0">${esc(minor.join(' · '))}</p>` : '');
 }
 
 function renderWeights(o) {
@@ -1461,8 +1464,8 @@ function renderEdto(o) {
 }
 
 function renderAlts(o) {
-  $('altTab').innerHTML = `<thead><tr><th>Airport</th><th>Type</th><th>Dist NM</th><th>FL</th><th>Wind</th><th>Time</th><th>Fuel kg</th><th>Δ Fuel</th><th style="text-align:left">Route</th></tr></thead><tbody>` +
-    o.alternates.map(a => `<tr><td>${esc(a.icao)}/${esc(a.rwy)}</td><td>${a.info ? 'Info' : 'Dest alternate'}</td><td>${a.dist}</td><td>${esc(a.lvl)}</td><td>${a.wc > 0 ? '+' : ''}${a.wc}</td><td>${hm(a.time)}</td><td>${fmt(a.fuel)}</td><td>${a.diffFuel != null ? (a.diffFuel > 0 ? '+' : '−') + fmt(Math.abs(a.diffFuel)) : ''}</td><td style="text-align:left;white-space:normal">${esc(a.via)}</td></tr>`).join('') + '</tbody>';
+  $('altTab').innerHTML = `<thead><tr><th>Airport</th><th>Type</th><th>Dist NM</th><th>FL</th><th>Wind</th><th>Time</th><th>Fuel kg</th><th>Δ fuel vs. dest alternate</th><th style="text-align:left">Route</th></tr></thead><tbody>` +
+    o.alternates.map(a => `<tr><td>${esc(a.icao)}/${esc(a.rwy)}</td><td>${a.info ? 'Info' : 'Dest alternate'}</td><td>${a.dist}</td><td>${esc(a.lvl)}</td><td>${a.wc > 0 ? '+' : ''}${a.wc}</td><td>${hm(a.time)}</td><td>${fmt(a.fuel)}</td><td class="${a.diffFuel > 0 ? 'more' : a.diffFuel < 0 ? 'less' : ''}">${a.diffFuel != null ? (a.diffFuel > 0 ? '+' : a.diffFuel < 0 ? '−' : '±') + fmt(Math.abs(a.diffFuel)) : ''}</td><td style="text-align:left;white-space:normal">${esc(a.via)}</td></tr>`).join('') + '</tbody>';
 }
 
 function renderNav(o) {
